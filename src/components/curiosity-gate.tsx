@@ -40,6 +40,7 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
   const reduce = useReducedMotion();
   const [state, setState] = useState<"puzzle" | "final" | "mating" | "cinema">("puzzle");
   const [challengeVisible, setChallengeVisible] = useState(false);
+  const [changingLayout, setChangingLayout] = useState(false);
   const [finalRead, setFinalRead] = useState(false);
   const [skipMentionVisible, setSkipMentionVisible] = useState(false);
   const [kingOrigin, setKingOrigin] = useState<KingOrigin | null>(null);
@@ -62,8 +63,13 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
 
   useEffect(() => {
     if (state !== "puzzle" || leaving) return;
-    const timer = setTimeout(() => setChallengeVisible(true), reduce ? 0 : INTRO_DURATION_MS);
-    return () => clearTimeout(timer);
+    // Fade before reflowing typography; animating its size and wrapping distorts it.
+    const fade = setTimeout(() => setChangingLayout(true), reduce ? 0 : INTRO_DURATION_MS);
+    const reveal = setTimeout(() => {
+      setChallengeVisible(true);
+      setChangingLayout(false);
+    }, reduce ? 0 : INTRO_DURATION_MS + 250);
+    return () => { clearTimeout(fade); clearTimeout(reveal); };
   }, [state, leaving, reduce]);
 
   const enter = useCallback(() => {
@@ -236,8 +242,6 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
       duration: reduce ? 0 : 0.7,
       delay: reduce ? 0 : delay,
       ease: [0.22, 1, 0.36, 1],
-      // The entrance stagger must not delay the later layout movement.
-      layout: { duration: reduce ? 0 : 0.9, delay: 0, ease: [0.22, 1, 0.36, 1] },
     },
   });
   const compositionTransition = { duration: reduce ? 0 : 0.9, ease: [0.22, 1, 0.36, 1] };
@@ -253,18 +257,18 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
         </header>
 
         <div className={`${styles.composition} ${challengeVisible ? styles.challengeLayout : styles.introLayout}`} data-phase={challengeVisible ? "challenge" : "intro"}>
-          <motion.div layout={!reduce} className={styles.copy} transition={compositionTransition}>
+          <motion.div className={styles.copy} animate={{ opacity: changingLayout ? 0 : 1 }} transition={{ duration: reduce ? 0 : changingLayout ? 0.22 : 0.5, ease: "easeInOut" }}>
             <AnimatePresence mode="wait">
               {state === "puzzle" ? (
                 <motion.div key="intro" exit={{ opacity: 0, y: reduce ? 0 : -12 }} transition={{ duration: reduce ? 0 : 0.4 }}>
-                  <motion.h1 layout={!reduce} {...sequence(0)} id="curiosity-title" className={styles.title}>The human urge to know.</motion.h1>
+                  <motion.h1 {...sequence(0)} id="curiosity-title" className={styles.title}>The human urge to know.</motion.h1>
                   <div className={`${styles.body} ${styles.introSupporting}`}>
-                    <motion.p layout="position" {...sequence(0.95)}>Came for the design?</motion.p>
-                    <motion.p layout="position" {...sequence(1.9)} className={styles.interesting}>The work?</motion.p>
-                    <motion.p layout="position" {...sequence(2.85)}>Or to know about me?</motion.p>
+                    <motion.p {...sequence(0.95)}>Came for the design?</motion.p>
+                    <motion.p {...sequence(1.9)} className={styles.interesting}>The work?</motion.p>
+                    <motion.p {...sequence(2.85)}>Or to know about me?</motion.p>
                   </div>
                   {challengeVisible && <motion.div className={styles.challengeNote} {...reveal}>
-                    <em>Fancy a challenge?</em> Find mate in one.
+                    <em>Fancy a challenge? Find mate in one.</em>
                     <GuideArrow className={styles.boardGuide} />
                   </motion.div>}
                 </motion.div>
@@ -283,7 +287,10 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
 
           {challengeVisible && <motion.div data-chess-challenge data-checkmated={game.isCheckmate() ? "true" : "false"} className={styles.puzzle} initial={reduce ? false : { opacity: 0, x: 100 }} animate={{ opacity: 1, x: 0, scale: state === "mating" ? 0.94 : 1 }} transition={{ ...compositionTransition, delay: reduce ? 0 : 0.1 }}>
             <div className={styles.boardHeading}>
-              <div><p className={styles.eyebrow}>the curiosity gambit</p><h2>{state !== "puzzle" ? "Curiosity wins." : "White to move. Mate in 1."}</h2></div>
+              <p className={styles.eyebrow}>the curiosity gambit</p>
+              <h2>{state !== "puzzle" ? "Curiosity wins." : "White to move. Mate in 1."}</h2>
+              <p className={styles.feedback} role="status" aria-live="polite" aria-atomic="true" key={`${state}-${attempt}`}>{state !== "puzzle" ? "Go on, the choice was always yours" : message}</p>
+              {selected && state === "puzzle" && <button className={styles.deselect} onClick={() => { setSelected(null); setMessage("Find the forced mate."); }} aria-label="Clear selected piece"><RotateCcw size={14} aria-hidden="true" /></button>}
             </div>
             <div className={`${styles.boardFrame} ${state !== "puzzle" && state !== "mating" ? styles.idleBoard : ""}`}>
               <div className={styles.board} ref={board} role="group" aria-label={game.isCheckmate() ? "Chessboard. Black is checkmated." : "Chessboard. White to move and checkmate in one move."}>
@@ -301,10 +308,6 @@ export default function CuriosityGate({ onEnter }: { onEnter: () => void }) {
                 })}
                 {dragging && <motion.div className={styles.dragPiece} style={{ x: dragX, y: dragY }} aria-hidden="true"><Image src={`/chess/w${game.get(dragging)!.type.toUpperCase()}.svg`} alt="" width={80} height={80} unoptimized /></motion.div>}
               </div>
-            </div>
-            <div className={styles.boardFooter}>
-              <p className={styles.feedback} role="status" aria-live="polite" aria-atomic="true" key={`${state}-${attempt}`}>{state !== "puzzle" ? "Go on, the choice was always yours" : message}</p>
-              {selected && state === "puzzle" && <button className={styles.deselect} onClick={() => { setSelected(null); setMessage("Find the forced mate."); }} aria-label="Clear selected piece"><RotateCcw size={14} aria-hidden="true" /></button>}
             </div>
           </motion.div>}
         </div>
